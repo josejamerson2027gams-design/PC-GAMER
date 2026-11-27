@@ -1,0 +1,54 @@
+name: Preparar acesso remoto Windows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  configurar-rdp:
+    # Execute somente em um computador Windows seu, registrado como
+    # self-hosted runner. O runner precisa estar configurado para executar
+    # com permissões de administrador.
+    runs-on: [self-hosted, Windows, X64]
+
+    steps:
+      - name: Verificar Windows e preparar Área de Trabalho Remota
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $principal = New-Object Security.Principal.WindowsPrincipal(
+            [Security.Principal.WindowsIdentity]::GetCurrent()
+          )
+          if (-not $principal.IsInRole(
+            [Security.Principal.WindowsBuiltInRole]::Administrator
+          )) {
+            throw "O runner precisa executar com permissões de administrador."
+          }
+
+          $edition = (Get-ItemProperty `
+            "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion").EditionID
+
+          if ($edition -match "Core") {
+            throw "Windows Home não aceita conexões RDP de entrada nativamente. Use Windows Pro, Enterprise ou Education."
+          }
+
+          # Ativa RDP e exige autenticação em nível de rede (NLA).
+          Set-ItemProperty `
+            -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server" `
+            -Name "fDenyTSConnections" -Value 0
+
+          Set-ItemProperty `
+            -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp" `
+            -Name "UserAuthentication" -Value 1
+
+          # Habilita a regra de firewall integrada do Windows.
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+
+          Set-Service -Name TermService -StartupType Automatic
+          Start-Service -Name TermService
+
+          Write-Host "Área de Trabalho Remota preparada."
+          Write-Host "Use uma conta Windows com senha forte."
+          Write-Host "Acesse apenas por rede privada/VPN; não encaminhe a porta 3389 no roteador."
+          Write-Host "Este workflow configura um computador próprio; não cria um Windows na nuvem."
+          
